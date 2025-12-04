@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>테스트: 간단 사주 (단일파일)</title>
+  <style>
+    :root{--bg:#fafafa;--card:#fff;--accent:#2563eb;--muted:#6b7280}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;background:linear-gradient(180deg,#f7fbff,#fff);padding:24px;color:#111827}
+    .container{max-width:820px;margin:0 auto;background:var(--card);padding:18px;border-radius:10px;box-shadow:0 8px 20px rgba(20,30,50,0.06)}
+    fieldset{border:1px solid #e6eef9;padding:12px;border-radius:8px}
+    label{display:inline-block;margin-right:12px}
+    select{margin-left:6px;padding:6px;border-radius:6px;border:1px solid #e6eef9}
+    .actions{display:flex;gap:8px;margin-top:8px}
+    button{background:var(--accent);color:#fff;padding:8px 12px;border-radius:8px;border:0;cursor:pointer}
+    .result{margin-top:14px;padding:12px;border-radius:8px;border:1px solid #eef2ff;background:#fbfdff}
+    .hidden{display:none}
+    .pillar{padding:10px;border-radius:6px;background:white;border:1px solid #eef5ff;margin-bottom:8px}
+    pre{white-space:pre-wrap}
+    .note{color:var(--muted);font-size:0.9rem;margin-top:8px}
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>테스트: 간단 사주 (단일파일)</h1>
+
+    <form id="sajuForm" class="form" aria-label="사주 입력 폼">
+      <fieldset>
+        <legend>생년월일</legend>
+        <label for="yearSelect">연도
+          <select id="yearSelect" name="year" aria-label="연도 선택"></select>
+        </label>
+        <label for="monthSelect">월
+          <select id="monthSelect" name="month" aria-label="월 선택"></select>
+        </label>
+        <label for="daySelect">일
+          <select id="daySelect" name="day" aria-label="일 선택"></select>
+        </label>
+      </fieldset>
+
+      <div class="actions">
+        <button type="submit" id="calcBtn">사주 보기 (간단)</button>
+        <button id="resetBtn" type="button">초기화</button>
+      </div>
+    </form>
+
+    <section id="result" class="result hidden" aria-live="polite">
+      <h2>계산 결과 (근사)</h2>
+      <div id="pillars" aria-label="사주 구성"></div>
+      <pre id="reading" class="reading" aria-label="사주 해석"></pre>
+      <div class="note">
+        <strong>주의:</strong> 이 샘플은 근사 계산이며 음력/절기 보정은 포함하지 않습니다.
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // 디버그 친화적 단일 파일 스크립트
+    document.addEventListener('DOMContentLoaded', () => {
+      console.log("DOMContentLoaded fired - script running");
+
+      // 요소 얻기
+      const yearSelect = document.getElementById("yearSelect");
+      const monthSelect = document.getElementById("monthSelect");
+      const daySelect = document.getElementById("daySelect");
+      const form = document.getElementById("sajuForm");
+      const resultEl = document.getElementById("result");
+      const pillarsEl = document.getElementById("pillars");
+      const readingEl = document.getElementById("reading");
+      const resetBtn = document.getElementById("resetBtn");
+
+      // 확인 로그
+      console.log({ yearSelectExists: !!yearSelect, monthSelectExists: !!monthSelect, daySelectExists: !!daySelect, formExists: !!form });
+
+      if(!yearSelect || !monthSelect || !daySelect || !form){
+        console.error("필수 요소가 없습니다. 파일을 확인하세요.");
+        return;
+      }
+
+      // 유틸
+      function isLeapYear(y){ return (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0); }
+      function daysInMonth(y,m){ if(m===2) return isLeapYear(y)?29:28; if([1,3,5,7,8,10,12].includes(m)) return 31; return 30; }
+
+      // select 채우기
+      const now = new Date();
+      const cy = now.getFullYear();
+      // 연도
+      for(let y=1900;y<=cy+10;y++){
+        const opt = document.createElement("option"); opt.value = y; opt.textContent = y + "년";
+        if(y === cy) opt.selected = true;
+        yearSelect.appendChild(opt);
+      }
+      // 월
+      for(let m=1;m<=12;m++){
+        const opt = document.createElement("option"); opt.value = m; opt.textContent = m + "월";
+        if(m === now.getMonth()+1) opt.selected = true;
+        monthSelect.appendChild(opt);
+      }
+      // 일 채우는 함수
+      function fillDays(y,m){
+        const max = daysInMonth(y,m);
+        const prev = parseInt(daySelect.value,10) || 1;
+        daySelect.innerHTML = "";
+        for(let d=1; d<=max; d++){
+          const o = document.createElement("option"); o.value = d; o.textContent = d + "일";
+          daySelect.appendChild(o);
+        }
+        daySelect.value = Math.min(prev, max);
+      }
+      fillDays(parseInt(yearSelect.value,10), parseInt(monthSelect.value,10));
+      daySelect.value = now.getDate();
+
+      yearSelect.addEventListener("change", ()=> fillDays(parseInt(yearSelect.value,10), parseInt(monthSelect.value,10)));
+      monthSelect.addEventListener("change", ()=> fillDays(parseInt(yearSelect.value,10), parseInt(monthSelect.value,10)));
+
+      // 간단 계산(연주만 정확, 월/일 근사)
+      const heavenlyStems = ["갑","을","병","정","무","기","경","신","임","계"];
+      const earthlyBranches = ["자","축","인","묘","진","사","오","미","신","유","술","해"];
+      function mod(n,m){ return ((n % m) + m) % m; }
+      function calcYearP(year){ const off = year - 4; return { stem: heavenlyStems[mod(off,10)], branch: earthlyBranches[mod(off,12)] }; }
+      function calcMonthPApprox(yearStemIdx, month){ const bIdx = mod(month+1,12); const sIdx = mod(yearStemIdx*2 + month + 1,10); return { stem: heavenlyStems[sIdx], branch: earthlyBranches[bIdx] }; }
+      function calcDayPApprox(y,m,d){ const base = Date.UTC(1900,0,1); const date = Date.UTC(y,m-1,d); const days = Math.floor((date-base)/(24*3600*1000)); const idx = mod(days+6,60); return { stem: heavenlyStems[idx%10], branch: earthlyBranches[idx%12], idx }; }
+
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const year = parseInt(yearSelect.value,10);
+        const month = parseInt(monthSelect.value,10);
+        const day = parseInt(daySelect.value,10);
+        console.log("form submit:", { year, month, day });
+
+        // 유효성
+        const t = new Date(year, month-1, day);
+        if(t.getFullYear() !== year || t.getMonth() !== (month-1) || t.getDate() !== day){
+          alert("유효한 날짜를 선택하세요.");
+          return;
+        }
+
+        const yearP = calcYearP(year);
+        const monthP = calcMonthPApprox(heavenlyStems.indexOf(yearP.stem), month);
+        const dayP = calcDayPApprox(year, month, day);
+
+        pillarsEl.innerHTML = "";
+        const makeDiv = (title,val) => {
+          const d = document.createElement("div"); d.className = "pillar"; d.textContent = title + " : " + val; return d;
+        };
+        pillarsEl.appendChild(makeDiv("연주 (年柱)", `${yearP.stem}${yearP.branch} (${year}년)`));
+        pillarsEl.appendChild(makeDiv("월주 (근사)", `${monthP.stem}${monthP.branch} (입력월 ${month}월)`));
+        pillarsEl.appendChild(makeDiv("일주 (근사)", `${dayP.stem}${dayP.branch} (index:${dayP.idx})`));
+
+        readingEl.textContent = `연주: ${yearP.stem}${yearP.branch}\n월주(근사): ${monthP.stem}${monthP.branch}\n일주(근사): ${dayP.stem}${dayP.branch}\n\n(참고: 월/일주는 근사 결과)`;
+
+        resultEl.classList.remove("hidden");
+      });
+
+      resetBtn.addEventListener("click", () => {
+        resultEl.classList.add("hidden");
+        pillarsEl.innerHTML = "";
+        readingEl.textContent = "";
+      });
+
+      console.log("Initialization complete - selects should be populated. yearSelect length:", yearSelect.options.length, "monthSelect:", monthSelect.options.length, "daySelect:", daySelect.options.length);
+    });
+  </script>
+</body>
+</html>
